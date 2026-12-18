@@ -22,7 +22,7 @@ App web para quem joga **FIFA / EA FC** e **PES / eFootball** com os amigos. Tud
 | --- | --- | --- |
 | FIFA | 07 a 23 | FIFA 07–11: valor e salário estimados |
 | EA FC | 24, 25, 26, 27 | FC 25: valor, salário e potencial estimados · FC 27: base parcial (~7.900 jogadores) |
-| PES | 2019, 2020 | Notas e posições reais do PES (2019: ~8.600 jogadores; 2020: ~650 principais). O resto vem da base da mesma temporada |
+| PES | 2019, 2020 | **Base completa do jogo**, com notas e posições reais: PES 2020 tem 470 times e ~14.900 jogadores (Brasileirão Série A e B, Argentina, Chile, Colômbia, Ásia...) e PES 2019 tem 371 times e ~11.100 jogadores. Times sem licença aparecem com o nome real |
 | PES / eFootball | 2008–2018, 2021, eFootball 2022–2026 | Elencos reais da temporada, notas aproximadas pela base FIFA/FC equivalente e posições no padrão PES |
 
 Não existe API oficial e gratuita da EA ou da Konami. As bases vêm de datasets públicos da comunidade (créditos abaixo).
@@ -55,12 +55,12 @@ Colunas de cada jogador em `data/*.json`: `id, nome, nome completo, posições, 
 ## Regerar as bases
 
 ```bash
-pip install pandas numpy openpyxl
+pip install pandas numpy
 bash scripts/fetch_datasets.sh
 python3 scripts/build_data.py
 ```
 
-O script junta as notas reais do PES aos jogadores da mesma temporada por nome, nacionalidade, idade e altura. Também estima o valor e o salário que faltam pela mediana de jogadores com o mesmo overall e a mesma idade, e separa ligas com o mesmo nome em países diferentes, como "Serie A" e "Brasileirão Série A".
+Para o PES 2019 e o PES 2020, o script usa a base completa do jogo e casa cada jogador com o FIFA da mesma temporada por nome, nacionalidade, idade e altura. Assim ele traz valor, salário e contrato, e troca o nome genérico dos times sem licença (ex.: "Madrid Chamartin B") pelo nome real. Também estima o valor e o salário que faltam pela mediana de jogadores com o mesmo overall e a mesma idade, e separa ligas com o mesmo nome em países diferentes, como "Serie A" e "Brasileirão Série A".
 
 ## Testes
 
@@ -77,6 +77,6 @@ python3 tests/e2e_test.py
 - EA FC 26: [ismailoksuz/EAFC26-DataHub](https://github.com/ismailoksuz/EAFC26-DataHub)
 - EA FC 27: [mattabelhom/fc-27-players-dataset](https://github.com/mattabelhom/fc-27-players-dataset)
 - PES 2019: [harshkava/PES-Player-analysis-using-Deep-learning](https://github.com/harshkava/PES-Player-analysis-using-Deep-learning)
-- PES 2020: [g4seek/pes2020](https://github.com/g4seek/pes2020)
+- PES 2020: [vivpoojari/PES_visual_tableau](https://github.com/vivpoojari/PES_visual_tableau)
 
 FIFA, EA SPORTS FC, PES e eFootball são marcas de seus respectivos donos. Este é um projeto de fã, sem vínculo com a EA ou a Konami.

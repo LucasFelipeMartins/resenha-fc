@@ -16,5 +16,5 @@ get ismailoksuz/EAFC26-DataHub ismailoksuz_EAFC26-DataHub data/players.csv
 get mattabelhom/fc-27-players-dataset mattabelhom_fc-27-players-dataset fc27-players-2026-10-11.csv
 get Big-Data-FC/datasets Big-Data-FC_datasets 07.csv 08.csv 09.csv 10.csv 11.csv 12.csv 13.csv 14.csv
 get harshkava/PES-Player-analysis-using-Deep-learning harshkava_PES-Player-analysis-using-Deep-learning datasets/PES2019.csv
-get g4seek/pes2020 g4seek_pes2020 data/result.txt "实况足球2020.xlsx"
+get vivpoojari/PES_visual_tableau vivpoojari_PES_visual_tableau deets-updated.csv
 echo "Pronto: datasets/ preenchido. Agora rode: python3 scripts/build_data.py"

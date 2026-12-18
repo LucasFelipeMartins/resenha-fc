@@ -304,50 +304,138 @@ def match(base, pes_rows):
             used.add(best); out[best] = p
     return out
 
-def pes_edition(key, v, pes_rows, note):
+# ---- PES: base completa do jogo (todos os times e jogadores), casada com o FIFA da mesma temporada ----
+import zlib
+KEEP_UP = {'FC','AC','SC','CF','CD','CA','CR','AFC','PSG','RB','SL','SV','AS','US','SS','SSC','AEK','PAOK','AZ','PSV','CSKA','BSC','IFK','AIK','FK','NK','HJK',
+           'LASK','SK','TSG','VFB','VFL','KAA','KRC','KV','RSC','CSA','CRB','SP','GO','PR','MG','RJ','UD','SD','RCD','CE','LDU','BK','GD','EC','SE','AAB','AGF',
+           'OB','FCK','FCN','SDE','JDT','USA','DR','II','III','SPAL','LOSC','OGC','NAC','ADO','PEC','VVV','NEC','CFR','APOEL','RC','UNAM','UANL','FYR','PR.','FCSB','CSKA'}
+LAST_OK = {'SP','PR','GO','MG','RJ','SC','FC','AC','CF','SV','CE','BA','RS','PE','AL','PA','MT','MS','ES','RN','PB','PI','MA','AM','DF','CD','CA','SD','UD','AS','US','SS','BK','FK','NK','SK'}
+LOWER_PART = {'da', 'de', 'do', 'dos', 'das', 'del', 'la', 'y', 'e', 'di', 'of', 'and', 'the'}
+COLOR = {'RED','REDS','BLUE','BLUES','WHITE','BLACK','GREEN','PURPLE','YELLOW','ORANGE','BURGUNDY','NAVY','SKY','CLARET','STRIPES','GOLD','MAROON'}
+FIFA_FAKE = {'Piemonte Calcio', 'Roma FC', 'Bergamo Calcio', 'Latium', 'Lombardia FC', 'Milano FC'}
+PES_LG = {'Campeonato Brasileiro Serie A': 'Brasileirão Série A', 'Campeonato Brasileiro Serie B': 'Brasileirão Série B', 'Serie A TIM': 'Serie A',
+          'Spanish League': 'La Liga', 'English League': 'Premier League', 'English 2nd Division': 'Championship', 'Italian 2nd Division': 'Serie B',
+          'Spanish 2nd Division': 'La Liga 2', 'Ligue 1 Conforama': 'Ligue 1', "Domino's Ligue 2": 'Ligue 2', 'Spor Toto Süper Lig': 'Süper Lig',
+          'Liga Aguila': 'Liga Águila (Colômbia)', 'Superliga Argentina': 'Superliga Argentina', 'Campeonato AFP Planvital': 'Primera División (Chile)',
+          'TOYOTA Thai League': 'Thai League', 'CFA Super League': 'Super League (China)', '3F Superliga': 'Superliga (Dinamarca)',
+          'Ladbrokes Premiership': 'Premiership (Escócia)', 'Raiffeisen Super League': 'Super League (Suíça)', 'Russian Premier Liga': 'Premier Liga (Rússia)',
+          'Jupiler Pro League': 'Jupiler Pro League', 'Liga NOS': 'Liga NOS', 'Eredivisie': 'Eredivisie', 'AFC Champions League': 'Liga dos Campeões da Ásia',
+          'Other European Leagues': 'Outros times da Europa', 'Other Latin American Teams': 'Outros times da América Latina', 'Free Agent': 'Sem clube'}
+BR_A_2018 = {'AMÉRICA MINEIRO','ATLÉTICO PR','ATHLETICO PARANAENSE','ATLÉTICO MINEIRO','BAHIA','BOTAFOGO','CEARÁ','CHAPECOENSE','CORINTHIANS','CRUZEIRO','FLAMENGO',
+             'FLUMINENSE','GRÊMIO','INTERNACIONAL','PALMEIRAS','PARANÁ','SANTOS','SÃO PAULO','SPORT RECIFE','SPORT','VASCO DA GAMA','VITÓRIA'}
+
+def tc(s, club=False):
+    out = []
+    for k, w in enumerate(str(s).split()):
+        if club and w.upper() in KEEP_UP: out.append(w.upper()); continue
+        if len(w) <= 2 and w.endswith('.'): out.append(w.upper()); continue
+        lw = w.lower().replace('\u0307', '')
+        if club and k > 0 and lw in LOWER_PART: out.append(lw); continue
+        def cap(part):
+            ps = part.split("'")
+            r = ps[0][:1].upper() + ps[0][1:]
+            for q in ps[1:]: r += "'" + (q[:1].upper() + q[1:] if len(ps[0]) == 1 else q)
+            return r
+        out.append('-'.join(cap(x) for x in lw.split('-')))
+    return ' '.join(out)
+
+def looks_fake(name):
+    t = str(name).upper().split()
+    if any(w in COLOR for w in t): return True
+    return len(t) >= 2 and bool(re.fullmatch(r'[RBWYGAVMNOCPKLS]{1,2}', t[-1])) and t[-1] not in LAST_OK
+
+def stable_id(*parts):
+    return 50_000_000 + zlib.crc32('|'.join(map(str, parts)).encode()) % 40_000_000
+
+def pes_full(key, v, rows, note, team_league):
+    """rows: dicts name, team, nation, age, height, ovr, pos (PES code), alts [PES codes], st [6] or None"""
     seen = {}
-    for r in sorted(pes_rows, key=lambda r: -r['ovr']):
-        seen.setdefault((r['name'], r['age'], r['nation']), r)
-    pes_rows = list(seen.values())
+    for r in sorted(rows, key=lambda r: -r['ovr']):
+        seen.setdefault((r['name'], r['team'], r['age'], r['nation']), r)
+    with_club = {(r['name'], r['age'], r['nation']) for r in seen.values() if r['team'] != 'Free Agents'}
+    rows = [r for r in seen.values() if r['team'] != 'Free Agents' or (r['name'], r['age'], r['nation']) not in with_club]
     x = big[big.fifa_version == v]
-    base = sofifa_frame(x).reset_index(drop=True)
+    base = fix_leagues(sofifa_frame(x).reset_index(drop=True))
     base['height'] = x.height_cm.values
-    m = match(base, pes_rows)
+    m = match(base, rows)
+    by_row = {id(p): i for i, p in m.items()}
+    # nomes reais dos clubes: clube FIFA mais comum entre os jogadores casados
+    votes = collections.defaultdict(collections.Counter)
     for i, p in m.items():
-        fp = PES2FIFA[p['pos']]
-        base.at[i, 'pos'] = [fp] + [q for q in base.at[i, 'pos'] if q != fp][:2]
-        base.at[i, 'potential'] = max(base.at[i, 'potential'] + (p['ovr'] - base.at[i, 'overall']), p['ovr'])
-        base.at[i, 'overall'] = p['ovr']
-        base.at[i, 'src'] = 1
-    print(key, 'matched', len(m), 'of', len(pes_rows))
-    write(key, base.drop(columns=['height']), None, None, {'pesReal': len(m), 'note': note})
+        if isinstance(base.club.iat[i], str): votes[p['team']][(base.club.iat[i], base.league.iat[i])] += 1
+    team_name, team_lg, renamed = {}, {}, set()
+    teams = collections.Counter(r['team'] for r in rows)
+    fifa_used = set()
+    for t, n in sorted(teams.items(), key=lambda kv: -max(votes[kv[0]].values(), default=0)):
+        name, lg = tc(t, club=True), None
+        if votes[t]:
+            (fn, fl), k = votes[t].most_common(1)[0]
+            ok = k >= 4 and k / sum(votes[t].values()) >= .5 and fn not in FIFA_FAKE
+            shared = {w for w in nrm(t).split() if len(w) >= 4} & {w for w in nrm(fn).split() if len(w) >= 4}
+            if ok and (looks_fake(t) or not shared) and fn not in fifa_used:
+                name = fn; renamed.add(t); fifa_used.add(fn)
+            if ok: lg = fl
+        team_name[t] = name
+        team_lg[t] = team_league(t, lg)
+    # nomes repetidos (ex.: Everton da Inglaterra e do Chile): o time que manteve o nome do PES ganha o país da liga
+    cnt = collections.Counter(team_name.values())
+    for t in teams:
+        if cnt[team_name[t]] > 1 and t not in renamed:
+            m2 = re.search(r'\(([^)]+)\)', team_lg[t])
+            team_name[t] = f"{team_name[t]} ({m2.group(1) if m2 else team_lg[t]})"
+    out, used_ids = [], set()
+    for r in rows:
+        i = by_row.get(id(r))
+        fp = PES2FIFA.get(r['pos'], 'CM')
+        pos = [fp] + [PES2FIFA[q] for q in r.get('alts', []) if q in PES2FIFA and PES2FIFA[q] != fp]
+        if i is not None:
+            b = base.iloc[i]
+            pid, ln = int(b.id), b.lname if isinstance(b.lname, str) else ''
+            pot = max(r['ovr'], r['ovr'] + int(b.potential - b.overall))
+            value, wagev, ct = b.value, b.wage, b.contract
+            st = r.get('st') or [b.pac, b.sho, b.pas, b.dri, b.dfn, b.phy]
+            pos = pos + [q for q in b.pos if q not in pos][:1]
+        else:
+            pid, ln = stable_id(r['name'], r['team'], r['age'], r['nation']), ''
+            a = r['age']
+            pot = r['ovr'] + (12 if a <= 19 else 9 if a <= 21 else 5 if a <= 23 else 2 if a <= 26 else 0)
+            value = wagev = ct = 0
+            st = r.get('st') or [0] * 6
+        while pid in used_ids: pid += 1
+        used_ids.add(pid)
+        club = '' if r['team'] in ('Free Agents', 'FREE AGENTS', '') else team_name[r['team']]
+        out.append({'id': pid, 'name': tc(r['name']), 'lname': ln, 'pos': pos[:3], 'overall': r['ovr'], 'potential': min(pot, 99), 'age': r['age'],
+                    'club': club, 'league': team_lg[r['team']] if club else 'Sem clube', 'nation': tc(r['nation'], club=True),
+                    'value': value, 'wage': wagev, 'contract': ct, 'pac': st[0], 'sho': st[1], 'pas': st[2], 'dri': st[3], 'dfn': st[4], 'phy': st[5], 'src': 1})
+    df = pd.DataFrame(out)
+    print(key, 'players', len(df), 'teams', len(teams), 'matched to FIFA', len(m), '| renamed', sum(1 for t in teams if team_name[t] != tc(t, club=True)))
+    write(key, df, None, None, {'pesReal': len(df), 'full': True, 'note': note})
+    return team_name
 
-p19 = pd.read_csv(f'{DS}/harshkava_PES-Player-analysis-using-Deep-learning/datasets/PES2019.csv').dropna(subset=['Player Name'])
-rows19 = [dict(name=r['Player Name'], nation=r.Nationality, age=int(r.Age), height=float(r.Height), ovr=int(r['Overall Rating']), pos=r.Position)
-          for _, r in p19.iterrows() if r.Position in PES2FIFA]
-pes_edition('pes2019', 19, rows19, 'Notas e posições reais do PES 2019; clubes, valores e demais dados da mesma temporada (2018/19).')
-
-import openpyxl
-wb = openpyxl.load_workbook(f'{DS}/g4seek_pes2020/实况足球2020.xlsx', read_only=True)
-cn_nat = {r[1]: r[0] for r in wb['国家'].iter_rows(min_row=2, values_only=True) if r[0] and r[1]}
+# PES 2020: base completa (vivpoojari/PES_visual_tableau)
+d20 = pd.read_csv(f'{DS}/vivpoojari_PES_visual_tableau/deets-updated.csv')
+ALT = ['LWF', 'SS', 'CF', 'RWF', 'LMF', 'DMF', 'CMF', 'AMF', 'RMF', 'LB', 'CB', 'RB']
+def avgi(*v): return int(round(sum(v) / len(v)))
 rows20 = []
-for l in open(f'{DS}/g4seek_pes2020/data/result.txt', encoding='utf-8'):
-    c = l.rstrip('\n').split('\t')
-    if c[2] not in CN_POS: continue
-    rows20.append(dict(name=c[1], nation=cn_nat.get(c[6], c[6]), age=int(c[9]), height=float(c[7]), ovr=int(c[11]), pos=CN_POS[c[2]]))
-pes_edition('pes2020', 20, rows20, 'Notas e posições reais do PES 2020 para os principais jogadores; demais jogadores estimados pela base da mesma temporada (2019/20).')
+for r in d20.to_dict('records'):
+    if r['registered_position'] not in PES2FIFA: continue
+    alts = [c for c in ALT if r.get(c) == 2 and c != r['registered_position']]
+    if r['registered_position'] == 'GK': st = [avgi(r['gk_reflexes'], r['speed']), avgi(r['gk_catching'], r['gk_clearing']), avgi(r['low_pass'], r['lofted_pass']), avgi(r['gk_reach'], r['ball_control']), avgi(r['gk_awareness'], r['gk_reflexes']), avgi(r['jump'], r['physical_contact'])]
+    else: st = [avgi(r['speed'], r['acceleration']), avgi(r['finishing'], r['finishing'], r['kicking_power'], r['offensive_awareness']), avgi(r['low_pass'], r['lofted_pass']),
+                avgi(r['dribbling'], r['ball_control'], r['tight_possession']), avgi(r['defensive_awareness'], r['ball_winning']), avgi(r['physical_contact'], r['stamina'], r['jump'])]
+    rows20.append(dict(name=r['name'], team=r['team_name'] if r['league'] != 'Free Agent' else 'Free Agents', league=r['league'], nation=r['nationality'],
+                       age=int(r['age']), height=float(r['height']), ovr=int(r['overall_rating']), pos=r['registered_position'], alts=alts, st=st))
+lg20 = {r['team']: PES_LG.get(r['league'], r['league']) for r in rows20}
+tn20 = pes_full('pes2020', 20, rows20,
+                'Base completa do PES 2020: todos os times e jogadores do jogo, com notas e posições reais.', lambda t, fl: lg20.get(t, 'Outros'))
 
-if os.environ.get('DEBUG'):
-    for key, v, rows in (('pes2019', 19, rows19), ('pes2020', 20, rows20)):
-        x = big[big.fifa_version == v]
-        base = sofifa_frame(x).reset_index(drop=True); base['height'] = x.height_cm.values
-        seen = {}
-        for r in sorted(rows, key=lambda r: -r['ovr']): seen.setdefault((r['name'], r['age'], r['nation']), r)
-        rows = list(seen.values())
-        m = match(base, rows)
-        got = {id(p) for p in m.values()}
-        un = sorted([p for p in rows if id(p) not in got], key=lambda r: -r['ovr'])
-        print(key, 'UNMATCHED top:', [(p['name'], p['nation'], p['age'], p['ovr']) for p in un[:25]])
-        import random; random.seed(1)
-        sample = random.sample(list(m.items()), 25)
-        print(key, 'SAMPLE:', [(p['name'], '->', base.name.iat[i], int(base.overall.iat[i]), p['ovr']) for i, p in sample])
+# PES 2019: base completa (harshkava) — liga vem do PES 2020 (mesmo nome de time) ou do FIFA 19
+p19 = pd.read_csv(f'{DS}/harshkava_PES-Player-analysis-using-Deep-learning/datasets/PES2019.csv').dropna(subset=['Player Name'])
+rows19 = [dict(name=r['Player Name'], team=str(r['Team Name']), nation=r.Nationality, age=int(r.Age), height=float(r.Height), ovr=int(r['Overall Rating']), pos=r.Position)
+          for _, r in p19.iterrows() if r.Position in PES2FIFA]
+FIFA_TO_PES = {'Liga Profesional': 'Superliga Argentina', 'Primera Division': 'Primera División (Chile)', 'Super Lig': 'Süper Lig', 'Liga BetPlay': 'Liga Águila (Colômbia)',
+               'Premiership': 'Premiership (Escócia)', 'Superliga': 'Superliga (Dinamarca)', 'Liga Portugal': 'Liga NOS', 'Premier League (Rússia)': 'Premier Liga (Rússia)'}
+def lg19(t, fl):
+    if lg20.get(t, '').startswith('Brasileirão') or t in BR_A_2018: return 'Brasileirão Série A' if t in BR_A_2018 else 'Brasileirão Série B'
+    return FIFA_TO_PES.get(fl, fl) if fl else (lg20.get(t) or 'Outros')
+pes_full('pes2019', 19, rows19, 'Base completa do PES 2019: todos os times e jogadores do jogo, com notas e posições reais.', lg19)
